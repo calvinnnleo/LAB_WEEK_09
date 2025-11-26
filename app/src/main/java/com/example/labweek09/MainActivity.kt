@@ -33,6 +33,12 @@ import com.example.labweek09.ui.theme.LAB_WEEK_09Theme
 import com.example.labweek09.ui.theme.OnBackgroundTitleText
 import com.example.labweek09.ui.theme.OnBackgroundItemText
 import com.example.labweek09.ui.theme.PrimaryTextButton
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.net.URLEncoder
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,8 +80,12 @@ fun App(navController: NavHostController) {
         // the Home composable will be displayed
         composable("home") {
             // Here, we pass a lambda function that navigates to "resultContent"
-            // and pass the listData as a parameter
-            Home { navController.navigate("resultContent/?listData=$it") }
+            // and pass the listData as JSON parameter
+            Home { jsonData ->
+                // Encode JSON to make it URL safe
+                val encodedJson = URLEncoder.encode(jsonData, StandardCharsets.UTF_8.toString())
+                navController.navigate("resultContent/?listData=$encodedJson")
+            }
         }
 
         // Here, we create a route called "resultContent"
@@ -92,10 +102,12 @@ fun App(navController: NavHostController) {
                 type = NavType.StringType
             })
         ) {
-            // Here, we pass the value of the argument to the ResultContent composable
-            ResultContent(
-                it.arguments?.getString("listData").orEmpty()
-            )
+            // Here, we get the JSON string and decode it
+            val encodedJson = it.arguments?.getString("listData").orEmpty()
+            val jsonData = URLDecoder.decode(encodedJson, StandardCharsets.UTF_8.toString())
+
+            // Here, we pass the JSON to the ResultContent composable
+            ResultContent(jsonData)
         }
     }
 }
@@ -127,7 +139,7 @@ fun Home(
     // inputField to show the input field value inside HomeContent
     // A lambda function to update the value of the inputField
     // A lambda function to add the inputField to the listData
-    // A lambda function to navigate to ResultContent
+    // A lambda function to navigate to ResultContent with JSON
     HomeContent(
         listData,
         inputField.value,
@@ -138,7 +150,18 @@ fun Home(
                 inputField.value = Student("")
             }
         },
-        { navigateFromHomeToResult(listData.toList().toString()) }
+        {
+            // Convert list to JSON using Moshi
+            val moshi = Moshi.Builder()
+                .add(KotlinJsonAdapterFactory())
+                .build()
+
+            val listType = Types.newParameterizedType(List::class.java, Student::class.java)
+            val adapter = moshi.adapter<List<Student>>(listType)
+            val json = adapter.toJson(listData.toList())
+
+            navigateFromHomeToResult(json)
+        }
     )
 }
 
@@ -237,17 +260,56 @@ fun PreviewHome() {
 }
 
 // Here, we create a composable function called ResultContent
-// ResultContent accepts a String parameter called listData from the Home composable
-// then displays the value of listData to the screen
+// ResultContent accepts a JSON String parameter from the Home composable
+// Parse the JSON and display it using LazyColumn
 @Composable
-fun ResultContent(listData: String) {
-    Column(
+fun ResultContent(jsonData: String) {
+    // Parse JSON to List<Student> using Moshi
+    val moshi = Moshi.Builder()
+        .add(KotlinJsonAdapterFactory())
+        .build()
+
+    val listType = Types.newParameterizedType(List::class.java, Student::class.java)
+    val adapter = moshi.adapter<List<Student>>(listType)
+
+    // Parse JSON, if failed return empty list
+    val studentList = try {
+        adapter.fromJson(jsonData) ?: emptyList()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    // Display using LazyColumn
+    LazyColumn(
         modifier = Modifier
-            .padding(vertical = 4.dp)
+            .padding(16.dp)
             .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Here, we call the OnBackgroundItemText UI Element
-        OnBackgroundItemText(text = listData)
+        // Title
+        item {
+            OnBackgroundTitleText(text = "Result List")
+        }
+
+        // Display each student
+        items(studentList) { student ->
+            Column(
+                modifier = Modifier
+                    .padding(vertical = 8.dp)
+                    .fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                OnBackgroundItemText(text = student.name)
+            }
+        }
+
+        // Show total count
+        item {
+            Column(
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
+                OnBackgroundItemText(text = "Total: ${studentList.size} students")
+            }
+        }
     }
 }
